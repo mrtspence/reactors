@@ -397,16 +397,16 @@ resource "aws_route53_record" "cert_validation" {
     }
   }
 
-  zone_id = data.aws_route53_zone.subdomain.id
-  name    = each.value.name
-  type    = each.value.type
-  ttl     = 60
-  records = [each.value.record]
+  zone_id         = data.aws_route53_zone.subdomain.id
+  name            = each.value.name
+  type            = each.value.type
+  ttl             = 60
+  records         = [each.value.record]
   allow_overwrite = true
 }
 
 resource "aws_acm_certificate_validation" "reactor" {
-  certificate_arn = aws_acm_certificate.reactor.arn
+  certificate_arn         = aws_acm_certificate.reactor.arn
   validation_record_fqdns = [for record in aws_route53_record.cert_validation : record.fqdn]
 }
 
@@ -452,30 +452,30 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_eks" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "eks_from_alb" {
-  security_group_id = aws_eks_cluster.reactor.vpc_config[0].cluster_security_group_id
-  description       = "Allow HTTP from ALB into the EKS cluster"
+  security_group_id            = aws_eks_cluster.reactor.vpc_config[0].cluster_security_group_id
+  description                  = "Allow HTTP from ALB into the EKS cluster"
   referenced_security_group_id = aws_security_group.alb.id
-  ip_protocol       = "tcp"
-  from_port         = 80
-  to_port           = 80
+  ip_protocol                  = "tcp"
+  from_port                    = 80
+  to_port                      = 80
 }
 
 resource "aws_lb" "reactor" {
-  name = "reactor-alb"
-  internal = false
-  load_balancer_type = "application"
-  idle_timeout = 60
+  name                       = "reactor-alb"
+  internal                   = false
+  load_balancer_type         = "application"
+  idle_timeout               = 60
   drop_invalid_header_fields = true
-  subnets = [for s in aws_subnet.public : s.id]
-  security_groups = [aws_security_group.alb.id]
+  subnets                    = [for s in aws_subnet.public : s.id]
+  security_groups            = [aws_security_group.alb.id]
 }
 
 resource "aws_lb_target_group" "eks" {
-  name        = "reactor-eks-lb-target-group"
-  port        = 80
-  protocol    = "HTTP"
-  vpc_id      = aws_vpc.reactor.id
-  target_type = "ip"
+  name                 = "reactor-eks-lb-target-group"
+  port                 = 80
+  protocol             = "HTTP"
+  vpc_id               = aws_vpc.reactor.id
+  target_type          = "ip"
   deregistration_delay = 30
 
   health_check {
@@ -485,10 +485,10 @@ resource "aws_lb_target_group" "eks" {
 
 resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.reactor.arn
-  port = "443"
-  protocol = "HTTPS"
-  ssl_policy = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
-  certificate_arn = aws_acm_certificate_validation.reactor.certificate_arn
+  port              = "443"
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-3-PQ-2025-09"
+  certificate_arn   = aws_acm_certificate_validation.reactor.certificate_arn
 
   default_action {
     type             = "forward"
@@ -498,27 +498,34 @@ resource "aws_lb_listener" "https" {
 
 resource "aws_lb_listener" "http" {
   load_balancer_arn = aws_lb.reactor.arn
-  port = "80"
-  protocol = "HTTP"
+  port              = "80"
+  protocol          = "HTTP"
 
   default_action {
-    type             = "redirect"
+    type = "redirect"
     redirect {
-      port = "443"
-      protocol = "HTTPS"
+      port        = "443"
+      protocol    = "HTTPS"
       status_code = "HTTP_301"
     }
   }
 }
 
 resource "aws_route53_record" "apex" {
-  name = data.aws_route53_zone.subdomain.name
-  type = "A"
+  name    = data.aws_route53_zone.subdomain.name
+  type    = "A"
   zone_id = data.aws_route53_zone.subdomain.zone_id
 
   alias {
-    name = aws_lb.reactor.dns_name
-    zone_id = aws_lb.reactor.zone_id
+    name                   = aws_lb.reactor.dns_name
+    zone_id                = aws_lb.reactor.zone_id
     evaluate_target_health = false
   }
+}
+
+resource "aws_ssm_parameter" "rds_db_address" {
+  name        = "/reactor/production/rds/host"
+  description = "Address of RDS db instance"
+  type        = "String"
+  value       = aws_db_instance.reactor.address
 }

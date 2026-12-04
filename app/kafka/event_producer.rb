@@ -47,7 +47,7 @@ class EventProducer
 
   def self.default_config
     Rdkafka::Config.new(
-      "bootstrap.servers": ENV.fetch("KAFKA_BROKERS", "localhost:19092"),
+      **KafkaConnection.settings,
       "client.id": "reactor-runner-events",
       acks: "all",
       # Redelivery is harmless here without this — every record carries a deterministic

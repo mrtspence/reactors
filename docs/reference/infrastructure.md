@@ -9,10 +9,10 @@ runs in us-east-2.
 | Layer | Holds | Lifetime |
 |---|---|---|
 | `bootstrap` | The state bucket | Permanent |
-| `persistent` | ECR repository, budget, the `play.reactor-game.dev` Route 53 zone and its Cloudflare delegation, the RDS master password in SSM | Permanent; cheap at rest |
-| `confluent` | Confluent Cloud environment, cluster, topics, service accounts, ACLs | Permanent |
-| `ephemeral` | VPC, NAT, RDS, EKS cluster and node group, ACM certificate, ALB and its target group | Applied at the start of a session, destroyed at the end |
-| `platform` | What runs inside the cluster: the AWS Load Balancer Controller, its IAM role and Pod Identity association | Applied after `ephemeral`, destroyed before it |
+| `persistent` | ECR repository, budget, the `play.reactor-game.dev` Route 53 zone and its Cloudflare delegation, the RDS master password and `SECRET_KEY_BASE` in SSM | Permanent; cheap at rest |
+| `confluent` | Confluent Cloud environment, cluster, topics, service accounts, ACLs; the broker address and each principal's API key in SSM | Permanent |
+| `ephemeral` | VPC, NAT, RDS and its host in SSM, EKS cluster and node group, ACM certificate, ALB and its target group | Applied at the start of a session, destroyed at the end |
+| `platform` | What runs inside the cluster: the AWS Load Balancer Controller and External Secrets Operator, each with its IAM role and Pod Identity association | Applied after `ephemeral`, destroyed before it |
 
 **Apply in that order, destroy in reverse.** A later layer reads an earlier one at plan time:
 `ephemeral` looks up the Route 53 zone and opens the SSM password as an ephemeral resource, and
@@ -30,8 +30,18 @@ changed home IP blocks it as it blocks `kubectl`.
 - **Confluent** (`confluent`): `CONFLUENT_CLOUD_API_KEY` and `CONFLUENT_CLOUD_API_SECRET` from
   `.env.confluent`.
 
-The env files are git-ignored and mode `600`. Source them into the shell that runs
-`terraform`, never into a committed file.
+The env files are git-ignored and mode `600`. Load both with `setup_env.sh` at the repo root
+before planning or applying `persistent` or `confluent`:
+
+```sh
+source ./setup_env.sh                                        # this shell, until it exits
+(source ./setup_env.sh && cd infra/confluent && terraform apply)   # one command only
+```
+
+**Source it; never run it.** Executed as `./setup_env.sh`, it exports into a child shell that
+exits at once, and `terraform` then fails for want of the provider credentials. It prints which
+files it loaded and never their contents. Sourced into the terminal, the variables are inherited
+by every later command there; the subshell form scopes them to the one command.
 
 ## Spend controls
 
@@ -56,10 +66,14 @@ resources may need restarting by hand.
 (cd infra/ephemeral && terraform apply)
 (cd infra/platform && terraform apply)
 aws eks update-kubeconfig --name reactor
+kubectl apply -f infra/platform/k8s_definitions/external_secrets/
+kubectl apply -f infra/platform/k8s_definitions/reactor/
 kubectl apply -f infra/platform/k8s_definitions/standin/
 
 # end
 kubectl delete -f infra/platform/k8s_definitions/standin/
+kubectl delete -f infra/platform/k8s_definitions/reactor/
+kubectl delete -f infra/platform/k8s_definitions/external_secrets/
 (cd infra/platform && terraform destroy)
 (cd infra/ephemeral && terraform destroy)
 ```
@@ -70,8 +84,11 @@ kubectl delete -f infra/platform/k8s_definitions/standin/
   (installed by `platform`) registers the ready pod IPs behind the bound Service into
   `reactor-eks-lb-target-group`, which `ephemeral` owns. The binding names the target group by
   name, so the manifests hold nothing session-specific.
-- **`kubectl delete` before `platform destroy`.** A `TargetGroupBinding` carries a finalizer the
-  controller clears after deregistering its targets; with the controller already gone, the
+- **The manifests apply only after `platform`.** Their kinds (`TargetGroupBinding`,
+  `ClusterSecretStore`, `ExternalSecret`) are CRDs the two Helm charts install, and ESO's
+  admission webhook must be ready to accept an `ExternalSecret`; `helm_release` waits for it.
+- **`kubectl delete` before `platform destroy`.** A `TargetGroupBinding` and an `ExternalSecret`
+  each carry a finalizer their controller clears; with the controller already gone, the
   namespace sticks in `Terminating`. `kubectl delete` waits for finalizers, so let it return.
 
 **The very first session needs `-var="restore_rds_snapshot=false"` on every command,
@@ -135,6 +152,34 @@ Expected to remain: the manual snapshots above, and the Region's default VPC
 (`172.31.0.0/16`, `IsDefault: true`) with its `default` security group. AWS creates those
 with the account; they are free and belong to no layer.
 
+## Runtime configuration
+
+Each value the app needs from the infrastructure is an SSM parameter under
+`/reactor/production/`, written by the layer that owns the thing it describes. External Secrets
+Operator copies them into Kubernetes Secrets in the `reactor` namespace, one `ExternalSecret`
+per Secret in `infra/platform/k8s_definitions/reactor/`. A workload takes a Secret with
+`envFrom`, so each key arrives as an environment variable.
+
+Snapshot; `kubectl get externalsecret -n reactor` and
+`aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/reactor/production/ --query 'Parameters[].Name'`
+are the truth.
+
+| Secret | Keys | Written by |
+|---|---|---|
+| `reactor-db` | `PGHOST`, `PGPASSWORD` | `ephemeral`, `persistent` |
+| `reactor-rails` | `SECRET_KEY_BASE` | `persistent` |
+| `reactor-kafka-web`, `reactor-kafka-match-runner`, `reactor-kafka-events` | `KAFKA_BROKERS`, `KAFKA_API_KEY`, `KAFKA_API_SECRET` | `confluent` |
+
+- **One Kafka Secret per process.** Each workload mounts only its own principal's key, so a
+  leaked key is bounded by that principal's ACLs.
+- **ESO's role reads `parameter/reactor/production/*` and nothing else.** SecureStrings use the
+  `aws/ssm` key, whose policy allows decryption to every principal in the account, so the role
+  needs no KMS statement.
+- **A running container never sees a new value.** ESO re-reads SSM every `refreshInterval`
+  (1h), but environment variables are fixed when a container starts; restart the workload.
+- Settings that depend on no layer (`PGUSER`, `PGDATABASE`, `PGSSLMODE`) are plain `env` in a
+  workload's manifest.
+
 ## The RDS master password
 
 `persistent` generates it from an ephemeral `random_password` and writes it to the SSM
@@ -152,7 +197,8 @@ the password stored in the snapshot never survives into a new session.
    SSM now holds a new password.
 2. **If the `ephemeral` layer is down**, stop here: the next `apply` sets the new password.
    **If it is up**, increment `password_wo_version` on `aws_db_instance.reactor` and apply; the
-   running database has the old password until you do.
+   running database has the old password until you do. Running pods keep the old one too,
+   until ESO refreshes `reactor-db` and they restart.
 
 A version argument is the only thing Terraform can diff for a write-only value, so a running
 instance's password changes only when its version does.

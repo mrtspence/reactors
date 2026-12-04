@@ -72,7 +72,7 @@ resource "aws_budgets_budget" "reactor_monthly" {
 }
 
 
-### CLOUDFLARE - RELATED RESOURCES - TODO: SPLIT OUT
+### CLOUDFLARE
 data "cloudflare_zone" "root" {
   filter = {
     name = "reactor-game.dev"
@@ -134,21 +134,39 @@ resource "cloudflare_ruleset" "root_to_play_redirect" {
   ]
 }
 
-
-### RDS TODO: SPLIT THIS OUT AS WELL
+# RDS
 
 ephemeral "random_password" "rds_master" {
-  length = 20
+  length           = 20
   special          = true
   override_special = "!#$%&*()-_=+[]{}<>:?"
 }
 
 resource "aws_ssm_parameter" "rds_key" {
-  name = "/reactor/production/rds/master_password"
-  description = "Ephemeral write-only password for rds instance"
-  type = "SecureString"
-  value_wo = ephemeral.random_password.rds_master.result
+  name             = "/reactor/production/rds/master_password"
+  description      = "Ephemeral write-only password for rds instance"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.rds_master.result
   value_wo_version = 2
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# SECRET KEY BASE
+
+ephemeral "random_password" "secret_key_base" {
+  length  = 128
+  special = false
+}
+
+resource "aws_ssm_parameter" "secret_key_base" {
+  name             = "/reactor/production/rails/secret_key_base"
+  description      = "Ephemeral write-only Rails secret key base"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.secret_key_base.result
+  value_wo_version = 1
 
   lifecycle {
     prevent_destroy = true

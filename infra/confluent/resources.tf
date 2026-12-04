@@ -177,3 +177,28 @@ module "principals" {
     secret = confluent_api_key.reactor_cluster_manager.secret
   }
 }
+
+resource "aws_ssm_parameter" "broker_address" {
+  name        = "/reactor/production/kafka/bootstrap_servers"
+  description = "Bootstrap endpoint for Confluent Kafka Cluster"
+  type        = "String"
+  value       = trimprefix(confluent_kafka_cluster.reactor.bootstrap_endpoint, "SASL_SSL://")
+}
+
+resource "aws_ssm_parameter" "principal_api_keys" {
+  for_each = module.principals
+
+  name        = "/reactor/production/kafka/${each.key}/api_key"
+  description = "Api key for principal ${each.key}"
+  type        = "String"
+  value       = each.value.api_key.key
+}
+
+resource "aws_ssm_parameter" "principal_api_secrets" {
+  for_each = module.principals
+
+  name        = "/reactor/production/kafka/${each.key}/api_secret"
+  description = "Api Secret for principal ${each.key}"
+  type        = "SecureString"
+  value       = each.value.api_key.secret
+}
