@@ -1,0 +1,158 @@
+# Infrastructure
+
+Terraform under `infra/`, one folder per layer, each with its own state in the S3 bucket
+`reactor-337903911763-us-east-2-an` (key `<layer>/terraform.tfstate`, S3 lockfile). Everything
+runs in us-east-2.
+
+## Layers
+
+| Layer | Holds | Lifetime |
+|---|---|---|
+| `bootstrap` | The state bucket | Permanent |
+| `persistent` | ECR repository, budget, the `play.reactor-game.dev` Route 53 zone and its Cloudflare delegation, the RDS master password in SSM | Permanent; cheap at rest |
+| `confluent` | Confluent Cloud environment, cluster, topics, service accounts, ACLs | Permanent |
+| `ephemeral` | VPC, NAT, RDS, EKS cluster and node group, ACM certificate, ALB and its target group | Applied at the start of a session, destroyed at the end |
+| `platform` | What runs inside the cluster: the AWS Load Balancer Controller, its IAM role and Pod Identity association | Applied after `ephemeral`, destroyed before it |
+
+**Apply in that order, destroy in reverse.** A later layer reads an earlier one at plan time:
+`ephemeral` looks up the Route 53 zone and opens the SSM password as an ephemeral resource, and
+`platform` configures its Helm provider from `data "aws_eks_cluster"`. A `platform` plan with no
+cluster fails, so destroying `ephemeral` first leaves `platform` unable to destroy and its state
+pointing at a cluster that no longer exists.
+
+`platform` talks to the Kubernetes API, whose public endpoint admits only `admin_cidrs`; a
+changed home IP blocks it as it blocks `kubectl`.
+
+## Credentials
+
+- **AWS:** `aws login`. No keys on disk.
+- **Cloudflare** (`persistent`): `CLOUDFLARE_API_TOKEN` from `.env.cloudflare`.
+- **Confluent** (`confluent`): `CONFLUENT_CLOUD_API_KEY` and `CONFLUENT_CLOUD_API_SECRET` from
+  `.env.confluent`.
+
+The env files are git-ignored and mode `600`. Source them into the shell that runs
+`terraform`, never into a committed file.
+
+## Spend controls
+
+Two separate mechanisms watch spend, and only one acts:
+
+- **The budget** (`aws_budgets_budget.reactor_monthly` in `persistent`) only sends email.
+- **The project spend limit** (AWS Settings → Billing) enforces. Its early controls act on an
+  estimate that treats whatever is running now as running all month, so an `ephemeral` stack
+  left up during the estimate can trip them on a few dollars of real spend. About 7 days before
+  the projected limit, an AWS-managed SCP blocks new launches; about 5 and 4 days before, it
+  pauses idle resources and then the top cost drivers, RDS and EC2 included. At the limit, the
+  whole project is paused.
+
+Symptoms: `AccessDenied` on a create that worked before means the launch block; an RDS
+instance or node stopped mid-session means a pause. Raise the limit in AWS Settings; paused
+resources may need restarting by hand.
+
+## A play session
+
+```sh
+# start
+(cd infra/ephemeral && terraform apply)
+(cd infra/platform && terraform apply)
+aws eks update-kubeconfig --name reactor
+kubectl apply -f infra/platform/k8s_definitions/standin/
+
+# end
+kubectl delete -f infra/platform/k8s_definitions/standin/
+(cd infra/platform && terraform destroy)
+(cd infra/ephemeral && terraform destroy)
+```
+
+- **`update-kubeconfig` every session.** Each cluster has a new API endpoint and CA, so the
+  previous session's kubeconfig entry fails with `no such host`.
+- **Workloads reach the ALB through a `TargetGroupBinding`.** The AWS Load Balancer Controller
+  (installed by `platform`) registers the ready pod IPs behind the bound Service into
+  `reactor-eks-lb-target-group`, which `ephemeral` owns. The binding names the target group by
+  name, so the manifests hold nothing session-specific.
+- **`kubectl delete` before `platform destroy`.** A `TargetGroupBinding` carries a finalizer the
+  controller clears after deregistering its targets; with the controller already gone, the
+  namespace sticks in `Terminating`. `kubectl delete` waits for finalizers, so let it return.
+
+**The very first session needs `-var="restore_rds_snapshot=false"` on every command,
+`destroy` included.** The `aws_db_snapshot` data source is read on every plan, and with no
+snapshot yet it fails. After the first destroy there is always a snapshot, and the default
+`true` applies.
+
+### How the database survives
+
+1. `destroy` takes a final snapshot named `reactor-db-YYYYMMDD-hhmm`. The timestamp comes from
+   `time_static.restore_point`, created once per session, so each name is unique.
+2. The next `apply` looks up the newest manual snapshot of `reactor-db` and restores from it.
+3. `snapshot_identifier` is in `ignore_changes`, so a snapshot taken mid-session never forces
+   a replacement of the running instance.
+
+The instance carries `RestoredAt` and `SourceSnapshot` tags recording where it came from.
+
+### Rules
+
+- **A `-/+` on `aws_db_instance` in a plan means stop.** A replacement takes a final snapshot
+  of the live data, then creates the new instance from the snapshot chosen at plan time — the
+  previous session's — so the live session's writes are not in the new instance. The final
+  name is also unchanged, so the end-of-session `destroy` then fails on a duplicate snapshot
+  name. To rebuild the database, `destroy` and `apply` instead; the new apply restores the
+  newest snapshot.
+- **`restore_rds_snapshot=false` after the first session discards all progression.** It
+  creates an empty database whose final snapshot becomes the newest, and the next session
+  restores that.
+
+### Snapshots
+
+The final snapshots are the only `ephemeral` artefact that outlives `destroy`. No state owns
+them, they carry no tags, and they are billed as backup storage while no instance exists.
+Pruning is manual:
+
+```sh
+aws rds describe-db-snapshots --snapshot-type manual --db-instance-identifier reactor-db \
+  --query 'DBSnapshots[].[DBSnapshotIdentifier,SnapshotCreateTime,FullSnapshotSizeInBytes]' --output table
+aws rds delete-db-snapshot --db-snapshot-identifier <old-identifier>
+```
+
+Never delete the newest: it is the next session's database.
+
+## Teardown check
+
+After `destroy`, confirm nothing is still billing:
+
+1. `terraform state list` prints nothing.
+2. List candidates by tag:
+   `aws resourcegroupstaggingapi get-resources --tag-filters Key=layer,Values=ephemeral,platform`.
+   The tagging index lags behind the services and can list resources that are already gone, so
+   this is a list of candidates, not an answer.
+3. Confirm each candidate with its own service's describe call (`aws ec2 describe-subnets
+   --subnet-ids …`, `aws ec2 describe-nat-gateways --nat-gateway-ids …`, and so on). A
+   `NotFound` error, or a NAT gateway in state `deleted`, means it is gone.
+4. Check the two that bill while orphaned and can be created outside Terraform:
+   `aws ec2 describe-addresses` (unattached Elastic IPs) and
+   `aws ec2 describe-network-interfaces`.
+
+Expected to remain: the manual snapshots above, and the Region's default VPC
+(`172.31.0.0/16`, `IsDefault: true`) with its `default` security group. AWS creates those
+with the account; they are free and belong to no layer.
+
+## The RDS master password
+
+`persistent` generates it from an ephemeral `random_password` and writes it to the SSM
+SecureString `/reactor/production/rds/master_password` with `value_wo`. `ephemeral` opens that
+parameter as an ephemeral resource and passes it to `password_wo`. Both arguments are
+write-only, so the password is in neither state file.
+
+Every create sets the password from SSM, restores included: the provider follows
+`RestoreDBInstanceFromDBSnapshot` with a `ModifyDBInstance` carrying the master password, so
+the password stored in the snapshot never survives into a new session.
+
+### Rotating it
+
+1. In `infra/persistent`, increment `value_wo_version` on `aws_ssm_parameter.rds_key` and apply.
+   SSM now holds a new password.
+2. **If the `ephemeral` layer is down**, stop here: the next `apply` sets the new password.
+   **If it is up**, increment `password_wo_version` on `aws_db_instance.reactor` and apply; the
+   running database has the old password until you do.
+
+A version argument is the only thing Terraform can diff for a write-only value, so a running
+instance's password changes only when its version does.

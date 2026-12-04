@@ -1,0 +1,5 @@
+# NOTE: the numbers in the filename exists strictly to enforce creation order
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: standin

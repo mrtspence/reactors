@@ -470,7 +470,6 @@ resource "aws_lb" "reactor" {
   security_groups = [aws_security_group.alb.id]
 }
 
-# TODO: This isn't gonna be used until I get the target group binding in later. Untested rn
 resource "aws_lb_target_group" "eks" {
   name        = "reactor-eks-lb-target-group"
   port        = 80

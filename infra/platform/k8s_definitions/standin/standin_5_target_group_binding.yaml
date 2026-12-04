@@ -1,0 +1,11 @@
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: standin
+  namespace: standin
+spec:
+  serviceRef:
+    name: standin
+    port: 80
+  targetGroupName: reactor-eks-lb-target-group
+  targetType: ip

@@ -53,7 +53,7 @@ locals {
 resource "aws_budgets_budget" "reactor_monthly" {
   account_id        = data.aws_caller_identity.current.account_id
   budget_type       = "COST"
-  limit_amount      = "20.0"
+  limit_amount      = "50.0"
   limit_unit        = "USD"
   name              = "reactor-monthly"
   time_period_start = "2026-11-01_00:00"
@@ -132,4 +132,25 @@ resource "cloudflare_ruleset" "root_to_play_redirect" {
       }
     }
   ]
+}
+
+
+### RDS TODO: SPLIT THIS OUT AS WELL
+
+ephemeral "random_password" "rds_master" {
+  length = 20
+  special          = true
+  override_special = "!#$%&*()-_=+[]{}<>:?"
+}
+
+resource "aws_ssm_parameter" "rds_key" {
+  name = "/reactor/production/rds/master_password"
+  description = "Ephemeral write-only password for rds instance"
+  type = "SecureString"
+  value_wo = ephemeral.random_password.rds_master.result
+  value_wo_version = 2
+
+  lifecycle {
+    prevent_destroy = true
+  }
 }

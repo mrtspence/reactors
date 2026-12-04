@@ -28,7 +28,7 @@ content/           YAML data the sim reads once, at boot.
 app/               Rails delivery tier. May call into the sim; the sim never calls back.
 spec/              Sim specs are Rails-free (spec_helper); web specs use rails_helper.
 docs/              See docs/README.md for the map.
-infra/             Terraform. One folder per layer, each its own state: bootstrap, persistent, confluent, ephemeral.
+infra/             Terraform. One folder per layer, each its own state: bootstrap, persistent, confluent, ephemeral, platform.
 ```
 
 The sim is **deliberately outside Zeitwerk** (`config/application.rb` ignores it). Its load
@@ -50,6 +50,7 @@ in `docs/`:
 | Build a new operation | [`docs/guides/build-an-operation.md`](docs/guides/build-an-operation.md) |
 | Add a substance, reaction or material | [`docs/guides/add-content.md`](docs/guides/add-content.md) |
 | What is done, what is next, what has already cost time | [`docs/current_progress.md`](docs/current_progress.md) |
+| Apply Terraform layers, start or end a play session | [`docs/reference/infrastructure.md`](docs/reference/infrastructure.md) |
 
 `docs/concepts.md`, `docs/mechanism_pipeline_thoughts.md` and
 `docs/architecture_proposal_review.md` are **historical**. They describe code that in places
