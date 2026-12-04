@@ -1,0 +1,19 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: reactor-db
+  namespace: reactor
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: reactor-ssm
+  target:
+    name: reactor-db
+  data:
+    - secretKey: PGHOST
+      remoteRef:
+        key: /reactor/production/rds/host
+    - secretKey: PGPASSWORD
+      remoteRef:
+        key: /reactor/production/rds/master_password

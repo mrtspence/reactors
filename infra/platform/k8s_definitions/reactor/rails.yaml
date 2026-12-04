@@ -1,0 +1,16 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: reactor-rails
+  namespace: reactor
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: reactor-ssm
+  target:
+    name: reactor-rails
+  data:
+    - secretKey: SECRET_KEY_BASE
+      remoteRef:
+        key: /reactor/production/rails/secret_key_base

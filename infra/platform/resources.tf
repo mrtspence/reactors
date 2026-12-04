@@ -123,3 +123,93 @@ resource "helm_release" "lbc" {
 
   depends_on = [aws_eks_pod_identity_association.reactor]
 }
+
+
+# ExternalSecrets Operator
+
+data "aws_iam_policy_document" "external_secrets_operator" {
+  statement {
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+
+    actions = [
+      "sts:AssumeRole",
+      "sts:TagSession"
+    ]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/eks-cluster-arn"
+      values   = [data.aws_eks_cluster.reactor.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/kubernetes-namespace"
+      values   = ["external-secrets"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestTag/kubernetes-service-account"
+      values   = ["external-secrets-operator"]
+    }
+  }
+}
+
+resource "aws_iam_role" "external_secrets_operator" {
+  name               = "reactor-external-secrets-operator"
+  assume_role_policy = data.aws_iam_policy_document.external_secrets_operator.json
+}
+
+data "aws_iam_policy_document" "external_secrets_operator_pull_permissions" {
+  statement {
+    effect = "Allow"
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters"
+    ]
+    resources = [
+      "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/reactor/production/*"
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "external_secrets_operator" {
+  name   = "reactor-external-secrets-operator-permissions"
+  role   = aws_iam_role.external_secrets_operator.id
+  policy = data.aws_iam_policy_document.external_secrets_operator_pull_permissions.json
+}
+
+resource "aws_eks_pod_identity_association" "external_secrets_operator" {
+  cluster_name    = data.aws_eks_cluster.reactor.name
+  namespace       = "external-secrets"
+  service_account = "external-secrets-operator"
+  role_arn        = aws_iam_role.external_secrets_operator.arn
+}
+
+resource "helm_release" "external_secrets_operator" {
+  name             = "external-secrets-operator"
+  chart            = "external-secrets"
+  version          = "2.15.0"
+  repository       = "https://charts.external-secrets.io"
+  namespace        = "external-secrets"
+  create_namespace = true
+
+  set = [
+    {
+      name  = "serviceAccount.name"
+      value = "external-secrets-operator"
+    },
+    {
+      name  = "replicaCount"
+      value = "1"
+    }
+  ]
+
+  depends_on = [aws_eks_pod_identity_association.external_secrets_operator]
+}
