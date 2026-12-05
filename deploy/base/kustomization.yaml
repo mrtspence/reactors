@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: reactor
+
+labels:
+- app.kubernetes.io/name: reactor
+  includeSelectors: false
+  includeTemplates: true
+- elbv2.k8s.aws/pod-readiness-gate-inject: enabled
+  includeSelectors: false
+  includeTemplates: true
+
+resources:
+- namespace.yaml
+- db_prepare_job.yaml
+- app_deployment.yaml

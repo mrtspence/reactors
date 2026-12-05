@@ -1,22 +1,21 @@
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
-  name: reactor-kafka-match-runner
-  namespace: reactor
+  name: reactor-kafka-web
 spec:
   refreshInterval: 1h
   secretStoreRef:
     kind: ClusterSecretStore
     name: reactor-ssm
   target:
-    name: reactor-kafka-match-runner
+    name: reactor-kafka-web
   data:
     - secretKey: KAFKA_BROKERS
       remoteRef:
         key: /reactor/production/kafka/bootstrap_servers
     - secretKey: KAFKA_API_KEY
       remoteRef:
-        key: /reactor/production/kafka/match_runner/api_key
+        key: /reactor/production/kafka/web/api_key
     - secretKey: KAFKA_API_SECRET
       remoteRef:
-        key: /reactor/production/kafka/match_runner/api_secret
+        key: /reactor/production/kafka/web/api_secret

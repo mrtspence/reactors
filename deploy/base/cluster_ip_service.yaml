@@ -1,12 +1,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: standin
-  namespace: standin
+  name: reactor
 spec:
   type: ClusterIP
   selector:
-    app: standin
+    app: reactor
   ports:
   - port: 80
     targetPort: http

@@ -1,21 +1,21 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: standin
-  namespace: standin
+  name: reactor-app
+  app.kubernetes.io/component: web
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: standin
+      app: reactor-app
   template:
     metadata:
       labels:
-        app: standin
+        app: reactor-app
     spec:
       containers:
-      - name: nginx
-        image: public.ecr.aws/nginx/nginx:1.30.8-alpine
+      - name: reactor-app
+        image: placeholder-reactor-app-image
         resources:
           requests:
             cpu: "10m"

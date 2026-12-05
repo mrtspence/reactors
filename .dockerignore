@@ -68,3 +68,6 @@
 # Ignore make and bake
 /Makefile
 /docker-bake.hcl
+
+# Deploy
+/deploy
