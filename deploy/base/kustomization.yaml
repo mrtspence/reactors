@@ -11,7 +11,20 @@ labels:
   includeSelectors: false
   includeTemplates: true
 
+configMapGenerator:
+- name: reactor-app-configmap
+    envs:
+    - rails_app_config.properties
+
 resources:
 - namespace.yaml
+- secrets/db.yaml
+- secrets/kakfa_events.yaml
+- secrets/kafka_runner.yaml
+- secrets/kafka_web.yaml
+- secrets/rails.yaml
+- deployments/rails.yaml
+- deployments/web.yaml
 - db_prepare_job.yaml
-- app_deployment.yaml
+- cluster_ip_service.yaml
+- target_group_binding.yaml

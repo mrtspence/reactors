@@ -2,9 +2,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: reactor-app
-  app.kubernetes.io/component: web
+  app.kubernetes.io/component: rails-app
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: reactor-app
@@ -16,13 +16,20 @@ spec:
       containers:
       - name: reactor-app
         image: placeholder-reactor-app-image
+        envFrom:
+        - configMapRef:
+            name: reactor-app-configmap
+        - secretRef:
+            name: reactor-db
+        - secretRef:
+            name: reactor-rails
         resources:
           requests:
-            cpu: "10m"
-            memory: "16Mi"
+            cpu: "300m"
+            memory: "384Mi"
           limits:
-            cpu: "50m"
-            memory: "160Mi"
+            cpu: "600m"
+            memory: "768Mi"
         ports:
           - name: http
             containerPort: 80

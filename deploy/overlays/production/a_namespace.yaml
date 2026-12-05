@@ -1,6 +1,0 @@
-# NOTE: a_ just used in filename to enforce creation order
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: reactor-production
-  label: elbv2.k8s.aws/pod-readiness-gate-inject=enabled

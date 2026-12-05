@@ -1,0 +1,40 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: karafka-web
+  app.kubernetes.io/component: karafka-web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: karafka-web
+  template:
+    metadata:
+      labels:
+        app: karafka-web
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: karafka-web
+          image: standin-reactor-image
+          command: ["bundle", "exec", "karafka", "server"]
+          envFrom:
+            - configMapRef:
+                name: web-config
+            - secretRef:
+                name: reactor-kafka-web
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - test $(($(date +%s) - $(stat -c %Y /app/tmp/karafka_liveness))) -lt 60
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              memory: "1Gi"
