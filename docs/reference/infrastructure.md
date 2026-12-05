@@ -59,6 +59,24 @@ Symptoms: `AccessDenied` on a create that worked before means the launch block; 
 instance or node stopped mid-session means a pause. Raise the limit in AWS Settings; paused
 resources may need restarting by hand.
 
+## Images
+
+```sh
+make push    # builds linux/arm64 and pushes reactor:git-<short sha of HEAD> to ECR
+```
+
+- **A tag names the commit it was built from.** `make push` refuses a working tree that
+  `git status --porcelain` shows as dirty, and the ECR repository's tags are immutable, so a tag
+  can never come to mean a different build.
+- **`.dockerignore` is the only filter on what reaches the image.** The Dockerfile copies the
+  whole build context, and the dirty-tree check sees only what git sees, so a file git ignores
+  goes into the image unless `.dockerignore` excludes it too. Add to both together.
+- **`TAG` has no default in `docker-bake.hcl`.** Running bake directly, without the Makefile,
+  fails on an empty tag instead of pushing a `latest` that the immutable repository would then
+  pin.
+- `AWS_PROFILE` defaults to the `credential_process` profile Docker's ECR credential helper
+  uses.
+
 ## A play session
 
 ```sh
@@ -177,8 +195,8 @@ are the truth.
   needs no KMS statement.
 - **A running container never sees a new value.** ESO re-reads SSM every `refreshInterval`
   (1h), but environment variables are fixed when a container starts; restart the workload.
-- Settings that depend on no layer (`PGUSER`, `PGDATABASE`, `PGSSLMODE`) are plain `env` in a
-  workload's manifest.
+- Settings that depend on no layer (`PGUSER`, `PGSSLMODE`, `RAILS_LOG_LEVEL`) are plain `env` in
+  a workload's manifest. `PGDATABASE` is not set: `config/database.yml` names each database.
 
 ## The RDS master password
 
