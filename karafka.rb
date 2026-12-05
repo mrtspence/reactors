@@ -15,7 +15,7 @@ Rails.application.eager_load!
 class KarafkaApp < Karafka::App
   setup do |config|
     config.kafka = {
-      "bootstrap.servers": ENV.fetch("KAFKA_BROKERS", "localhost:19092"),
+      **KafkaConnection.settings,
       # **`earliest`, and the opposite choice on the command topic is not an inconsistency.**
       #
       # `CommandConsumer` sets `latest` because a command is an *instruction*, and replaying

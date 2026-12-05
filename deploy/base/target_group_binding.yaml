@@ -1,0 +1,10 @@
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: reactor
+spec:
+  serviceRef:
+    name: reactor
+    port: 80
+  targetGroupName: reactor-eks-lb-target-group
+  targetType: ip

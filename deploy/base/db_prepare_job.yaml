@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rails-db-prepare
+  labels:
+    app.kubernetes.io/component: rails-db-prepare
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 300
+  template:
+    metadata:
+      labels:
+        app: reactor-app
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: db-prepare
+          image: placeholder-reactor-app-image
+          command: ["bundle", "exec", "rails", "db:prepare"]
+          envFrom:
+            - configMapRef:
+                name: reactor-app-configmap
+            - secretRef:
+                name: reactor-db
+            - secretRef:
+                name: reactor-rails
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"

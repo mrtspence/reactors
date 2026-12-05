@@ -21,7 +21,7 @@ class CommandConsumer
 
   def self.default_config
     Rdkafka::Config.new(
-      "bootstrap.servers": ENV.fetch("KAFKA_BROKERS", "localhost:19092"),
+      **KafkaConnection.settings,
       "group.id": GROUP,
       "client.id": "reactor-runner",
       # TODO: expedient — auto-commit means a crash can lose up to 5 s of commands. Tolerable

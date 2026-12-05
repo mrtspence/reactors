@@ -34,7 +34,7 @@ class CommandProducer
 
   def self.default_config
     Rdkafka::Config.new(
-      "bootstrap.servers": ENV.fetch("KAFKA_BROKERS", "localhost:19092"),
+      **KafkaConnection.settings,
       "client.id": "reactor-web",
       # Idempotence implies acks=all and bounded in-flight requests; acks is stated anyway
       # because the intent is worth reading at the call site rather than inferring.
