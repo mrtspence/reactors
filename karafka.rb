@@ -9,13 +9,14 @@
 
 ENV["RAILS_ENV"] ||= "development"
 require ::File.expand_path("config/environment", __dir__)
+require 'karafka/instrumentation/vendors/kubernetes/liveness_listener'
 
 Rails.application.eager_load!
 
 class KarafkaApp < Karafka::App
   setup do |config|
     config.kafka = {
-      "bootstrap.servers": ENV.fetch("KAFKA_BROKERS", "localhost:19092"),
+      **KafkaConnection.settings,
       # **`earliest`, and the opposite choice on the command topic is not an inconsistency.**
       #
       # `CommandConsumer` sets `latest` because a command is an *instruction*, and replaying
@@ -54,3 +55,11 @@ class KarafkaApp < Karafka::App
     end
   end
 end
+
+# Serves the events pod's liveness probe on :3000
+listener = ::Karafka::Instrumentation::Vendors::Kubernetes::LivenessListener.new(
+  port: 3000,
+  polling_ttl: 60_000,
+  consuming_ttl: 300_000
+)
+Karafka.monitor.subscribe(listener)

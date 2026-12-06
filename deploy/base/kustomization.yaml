@@ -1,0 +1,37 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: reactor
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: reactor
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - namespace.yaml
+  - secrets/db.yaml
+  - secrets/events_kafka.yaml
+  - secrets/match_runner_kafka.yaml
+  - secrets/web_kafka.yaml
+  - secrets/rails.yaml
+  - deployments/events.yaml
+  - deployments/match_runner.yaml
+  - deployments/web.yaml
+  - jobs/db_prepare_job.yaml
+  - cluster_ip_service.yaml
+  - target_group_binding.yaml
+
+configMapGenerator:
+  - name: rails-config
+    envs:
+    - rails_app_config.properties
+  - name: secret-key-dummy-config
+    literals:
+    - SECRET_KEY_BASE_DUMMY=1
+
+patches:
+  - path: wait_for_db_prepare_patch.yaml
+    target:
+      kind: Deployment

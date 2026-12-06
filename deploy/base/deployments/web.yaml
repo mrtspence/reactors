@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/component: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+        app.kubernetes.io/component: web
+    spec:
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: web
+          image: standin-reactor-image
+          command: ["./bin/thrust", "./bin/rails", "server"]
+          ports: [{name: http, containerPort: 80}]
+          envFrom:
+            - configMapRef:
+                name: rails-config
+            - secretRef:
+                name: web-kafka
+            - secretRef:
+                name: rails-secret-key-base
+            - secretRef:
+                name: db-postgres
+          livenessProbe:
+            httpGet:
+              path: /up
+              port: 80
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "512Mi"
+            limits:
+              memory: "1Gi"
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 15

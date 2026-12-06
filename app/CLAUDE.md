@@ -6,7 +6,7 @@ before assuming anything here exists.
 ```
 app/simulation/   DevMatch, StreamNames — the ONLY code both web and runner touch
 app/runner/       MatchRunner (4 Hz loop), CommandConsumer, ViewBroadcaster — bin/match_runner
-app/kafka/        CommandProducer, EventProducer — web and runner side
+app/kafka/        CommandProducer, EventProducer — web and runner side; KafkaConnection — brokers and auth for every client
 app/controllers/  Consoles, Commands, Loadouts, LoadoutDrafts, MatchResets, Crews, CrewDrafts
 app/channels/     OperationChannel — read-only, telemetry out, backfills a joining client
 app/components/   Frame::{Nav,Strip,Feed,Places,Placeholder}Component; PlacePanelComponent -> InstrumentComponent -> Instruments::*, LeverComponent, CrewRowComponent
@@ -483,16 +483,16 @@ accident — see [`design_sketches/blueprints.md`](../docs/design_sketches/bluep
 runner's tick barrier. Verified end to end: both records of a two-command burst landed on **one
 partition** in order, and the runner applied them within a tick.
 
-- **The rdkafka duplication crashes the process.** Both `rdkafka` and `karafka-rdkafka` are in
-  the lockfile and both define `Rdkafka`. Measured 2026-09-14, **`rdkafka` 0.29.0** is what loads
-  (`Rdkafka::Bindings` resolves into that gem), while `karafka-core` 2.6.2 monkey-patches
-  `Rdkafka::Bindings` expecting a constant (`RD_KAFKA_RESP_ERR__FATAL`) that 0.29.0 does not
-  define. **Any broker error therefore takes the process down**: the patched error callback
-  raises `NameError` on rdkafka's background poll thread, so with Redpanda stopped, one produce
-  kills Puma. It is latent whenever the broker is healthy, which is what makes it easy to miss.
-  Resolve the duplication (almost certainly by dropping `gem "rdkafka"`, since karafka-core
-  patches the karafka fork) before the egress consumers, and **check which gem actually loads
-  rather than reasoning from the Gemfile**.
+- **`Rdkafka` comes from `karafka-rdkafka` alone; never add `gem "rdkafka"`.** Both gems define
+  `Rdkafka`, and `karafka-core` monkey-patches `Rdkafka::Bindings` expecting
+  `RD_KAFKA_RESP_ERR__FATAL`, which only the karafka fork defines. With the other gem loaded, the
+  patched error callback raises `NameError` on librdkafka's poll thread, so **any broker error
+  takes the process down** — latent whenever the broker is healthy. To check which gem loads,
+  `$LOADED_FEATURES.grep(/\/rdkafka\.rb$/)` after booting; with Redpanda stopped, a produce and
+  a drain must log connection errors and keep running.
+- **Every client starts from `KafkaConnection.settings`.** It carries `bootstrap.servers` and,
+  when `KAFKA_API_KEY` and `KAFKA_API_SECRET` are set, SASL/PLAIN over TLS. A client that builds
+  its own broker settings connects locally and fails against Confluent Cloud.
 - **Build clients lazily, never in an initializer.** An initializer opens a broker connection
   inside `assets:precompile`, `rails console` and the test suite. `CommandProducer.instance` is
   memoised **per process id** because rdkafka handles are not fork-safe — one created before

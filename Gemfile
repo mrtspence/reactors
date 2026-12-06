@@ -38,12 +38,15 @@ gem "solid_cable"
 
 # Kafka. Two clients, split by role (docs/architecture.md §6):
 #
-#   * rdkafka drives the match runner, which needs a non-blocking poll inside its own
+#   * Rdkafka drives the match runner, which needs a non-blocking poll inside its own
 #     tick loop and manual offset commits at the tick barrier. Neither fits a
 #     message-driven framework.
 #   * karafka drives the egress consumers, which genuinely are message-driven. Its Web
 #     UI is also where consumer lag and partition assignment become visible.
-gem "rdkafka", "~> 0.19"
+#
+# `Rdkafka` comes from karafka-rdkafka, karafka's own dependency. Never add `gem "rdkafka"`:
+# it defines the same constant, and karafka-core patches the karafka-rdkafka bindings, so a
+# mismatch raises on librdkafka's poll thread at the first broker error.
 gem "karafka", "~> 2.4"
 
 # Reduces boot times through caching; required in config/boot.rb

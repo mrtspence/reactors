@@ -61,3 +61,13 @@
 
 # kcat testing
 .config/kcat
+
+# Ignore claude
+/.claude
+
+# Ignore make and bake
+/Makefile
+/docker-bake.hcl
+
+# Deploy
+/deploy

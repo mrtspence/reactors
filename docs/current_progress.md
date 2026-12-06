@@ -82,7 +82,7 @@ window until the procedure was corrected.
 
 Postgres (4 databases × 3 envs, socket auth), Redpanda via `docker-compose.yml` with four
 topics created by `script/create_topics.sh` (`match.commands`, `match.events`,
-`match.snapshots` compacted, `match.lifecycle`), `rdkafka` + `karafka` installed, RSpec,
+`match.snapshots` compacted, `match.lifecycle`), `karafka` (with its `karafka-rdkafka`) installed, RSpec,
 Tailwind standalone, importmap. Entirely Node-free.
 
 Verified end to end: same-key records land on one partition and are consumed in order.
@@ -2696,11 +2696,10 @@ documented where they matter and collected here because the collection is worth 
   cannot make it pass vacuously.
 - **`config/cable.yml` must not use the `async` adapter in development.** It is in-process
   only, so a runner broadcasting from its own process reaches nobody, silently.
-- **Two gems define `Rdkafka`, and which one loads is not what the Gemfile says.** Both `rdkafka`
-  and `karafka-rdkafka` are in the lockfile. Measured 2026-09-14, `rdkafka` 0.29.0 is what
-  resolves, and `karafka-core` patches it expecting a constant it does not define — so any broker
-  error kills the process. **Check which gem actually loads rather than reasoning from the
-  Gemfile**; see `app/CLAUDE.md` for the full shape.
+- **Never add `gem "rdkafka"`.** It defines the same `Rdkafka` as `karafka-rdkafka`, and
+  `karafka-core` patches the latter's bindings; with both installed the wrong one can load and
+  any broker error kills the process. **Check which gem actually loads rather than reasoning
+  from the Gemfile**; see `app/CLAUDE.md`.
 - **rdkafka handles are not fork-safe.** One built before Puma forks is inherited broken and
   produces silently vanish. Build clients lazily, memoised per process id.
 - **Never close an rdkafka handle inside a signal trap.** FFI plus a background polling thread
