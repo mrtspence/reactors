@@ -4,27 +4,34 @@ kind: Kustomization
 namespace: reactor
 
 labels:
-- app.kubernetes.io/name: reactor
-  includeSelectors: false
-  includeTemplates: true
-- elbv2.k8s.aws/pod-readiness-gate-inject: enabled
-  includeSelectors: false
-  includeTemplates: true
-
-configMapGenerator:
-- name: reactor-app-configmap
-    envs:
-    - rails_app_config.properties
+  - pairs:
+      app.kubernetes.io/name: reactor
+    includeSelectors: false
+    includeTemplates: true
 
 resources:
-- namespace.yaml
-- secrets/db.yaml
-- secrets/kakfa_events.yaml
-- secrets/kafka_runner.yaml
-- secrets/kafka_web.yaml
-- secrets/rails.yaml
-- deployments/rails.yaml
-- deployments/web.yaml
-- db_prepare_job.yaml
-- cluster_ip_service.yaml
-- target_group_binding.yaml
+  - namespace.yaml
+  - secrets/db.yaml
+  - secrets/events_kafka.yaml
+  - secrets/match_runner_kafka.yaml
+  - secrets/web_kafka.yaml
+  - secrets/rails.yaml
+  - deployments/events.yaml
+  - deployments/match_runner.yaml
+  - deployments/web.yaml
+  - jobs/db_prepare_job.yaml
+  - cluster_ip_service.yaml
+  - target_group_binding.yaml
+
+configMapGenerator:
+  - name: rails-config
+    envs:
+    - rails_app_config.properties
+  - name: secret-key-dummy-config
+    literals:
+    - SECRET_KEY_BASE_DUMMY=1
+
+patches:
+  - path: wait_for_db_prepare_patch.yaml
+    target:
+      kind: Deployment

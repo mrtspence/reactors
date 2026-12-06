@@ -29,6 +29,7 @@ app/               Rails delivery tier. May call into the sim; the sim never cal
 spec/              Sim specs are Rails-free (spec_helper); web specs use rails_helper.
 docs/              See docs/README.md for the map.
 infra/             Terraform. One folder per layer, each its own state: bootstrap, persistent, confluent, ephemeral, platform.
+deploy/            Kubernetes manifests (Kustomize) for the app on EKS. Applied after the platform layer.
 ```
 
 The sim is **deliberately outside Zeitwerk** (`config/application.rb` ignores it). Its load

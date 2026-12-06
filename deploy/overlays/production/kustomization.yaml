@@ -1,2 +1,7 @@
 resources:
 - ../../base
+
+images:
+  - name: standin-reactor-image
+    newName: 337903911763.dkr.ecr.us-east-2.amazonaws.com/reactor
+    newTag: git-b223da3

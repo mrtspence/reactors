@@ -1,40 +1,45 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: karafka-events
-  app.kubernetes.io/component: karafka-events
+  name: events
+  labels:
+    app.kubernetes.io/component: events
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
-      app: karafka-events
+      app: events
   template:
     metadata:
       labels:
-        app: karafka-events
+        app: events
+        app.kubernetes.io/component: events
     spec:
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 90
       containers:
-        - name: karafka-events
+        - name: events
           image: standin-reactor-image
           command: ["bundle", "exec", "karafka", "server"]
           envFrom:
             - configMapRef:
-                name: events-config
+                name: rails-config
+            - configMapRef:
+                name: secret-key-dummy-config
             - secretRef:
-                name: reactor-kafka-events
+                name: events-kafka
+            - secretRef:
+                name: db-postgres
           livenessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - test $(($(date +%s) - $(stat -c %Y /app/tmp/karafka_liveness))) -lt 60
+            httpGet:
+              path: /
+              port: 3000
             initialDelaySeconds: 30
             periodSeconds: 15
+            timeoutSeconds: 5
             failureThreshold: 3
           resources:
             requests:
-              cpu: "250m"
-              memory: "512Mi"
+              cpu: "100m"
+              memory: "256Mi"
             limits:
-              memory: "1Gi"
+              memory: "512Mi"

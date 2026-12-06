@@ -77,6 +77,46 @@ make push    # builds linux/arm64 and pushes reactor:git-<short sha of HEAD> to 
 - `AWS_PROFILE` defaults to the `credential_process` profile Docker's ECR credential helper
   uses.
 
+## Kubernetes manifests
+
+`deploy/` is a Kustomize tree: `base/` holds every app object in the `reactor` namespace, and
+`overlays/production/` sets the image tag. The cluster-wide `ClusterSecretStore` lives with the
+layer whose IAM role it depends on, in `infra/platform/external_secrets/`.
+
+| Workload | Kind | Command | Notes |
+|---|---|---|---|
+| `web` | Deployment, 2 replicas | `./bin/thrust ./bin/rails server`, port 80 | Behind the Service and `TargetGroupBinding`; startup, readiness and liveness probes on `/up`; `preStop` sleep |
+| `match-runner` | Deployment, 1 replica, `Recreate` | `bin/match_runner` | No CPU limit; no probe yet |
+| `events` | Deployment, 1 replica | `karafka server` | Liveness on Karafka's listener, `:3000` |
+| `db-prepare-job` | Job, `ttlSecondsAfterFinished: 300` | `rails db:prepare` | The only process that migrates |
+
+A release: commit, `make push`, set `newTag` in `deploy/overlays/production/kustomization.yaml`
+to the pushed tag, then apply as in the session steps below.
+
+- **Each command bypasses the image's entrypoint.** `bin/docker-entrypoint` runs `db:prepare`
+  before any `rails server`; giving each container its own `command` keeps migrations in the Job.
+- **Every Deployment waits for migrations.** An init container runs
+  `rails db:abort_if_pending_migrations`, which fails until the Job has migrated, and the kubelet
+  retries it with backoff (10s doubling to 300s). On a release with a new migration, pods show
+  `Init:CrashLoopBackOff` until then, and can start up to one backoff interval after the
+  migration ends. The cache, queue and cable databases load schema files rather than migrating,
+  so the check is meaningful for the primary database only.
+- **Old pods serve the new schema.** A rolling update keeps the previous pods running until new
+  ones are Ready, so a migration must work with the code already deployed: add before use,
+  remove after disuse.
+- **A Job's pod template is immutable.** Applying a new image tag within five minutes of the last
+  Job finishing fails; `kubectl delete job db-prepare-job -n reactor` and apply again.
+- **`terminationGracePeriodSeconds` includes the `preStop` time.** Only `web` has a `preStop`
+  sleep, to let the load balancer deregister it; the others need their whole grace period for
+  their own shutdown.
+- **The `reactor` namespace carries `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`.** The
+  Load Balancer Controller then holds a new web pod un-Ready until its target is healthy in the
+  target group, so a rollout never removes the last serving target.
+- Check a change offline with
+  `kubectl kustomize deploy/overlays/production | kubeconform -strict -summary` (plus the CRD
+  catalog `-schema-location`); a server dry run additionally needs the cluster up. Neither
+  resolves references from a pod to Secrets or ConfigMaps — the kubelet does, when the pod starts.
+
 ## A play session
 
 ```sh
@@ -84,14 +124,13 @@ make push    # builds linux/arm64 and pushes reactor:git-<short sha of HEAD> to 
 (cd infra/ephemeral && terraform apply)
 (cd infra/platform && terraform apply)
 aws eks update-kubeconfig --name reactor
-kubectl apply -f infra/platform/k8s_definitions/external_secrets/
-kubectl apply -f infra/platform/k8s_definitions/reactor/
-kubectl apply -f infra/platform/k8s_definitions/standin/
+kubectl apply -f infra/platform/external_secrets/
+kubectl apply -k deploy/overlays/production --dry-run=server
+kubectl apply -k deploy/overlays/production
 
 # end
-kubectl delete -f infra/platform/k8s_definitions/standin/
-kubectl delete -f infra/platform/k8s_definitions/reactor/
-kubectl delete -f infra/platform/k8s_definitions/external_secrets/
+kubectl delete -k deploy/overlays/production
+kubectl delete -f infra/platform/external_secrets/
 (cd infra/platform && terraform destroy)
 (cd infra/ephemeral && terraform destroy)
 ```
@@ -175,8 +214,8 @@ with the account; they are free and belong to no layer.
 Each value the app needs from the infrastructure is an SSM parameter under
 `/reactor/production/`, written by the layer that owns the thing it describes. External Secrets
 Operator copies them into Kubernetes Secrets in the `reactor` namespace, one `ExternalSecret`
-per Secret in `infra/platform/k8s_definitions/reactor/`. A workload takes a Secret with
-`envFrom`, so each key arrives as an environment variable.
+per Secret in `deploy/base/secrets/`. A workload takes a Secret with `envFrom`, so each key
+arrives as an environment variable.
 
 Snapshot; `kubectl get externalsecret -n reactor` and
 `aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/reactor/production/ --query 'Parameters[].Name'`
@@ -184,9 +223,9 @@ are the truth.
 
 | Secret | Keys | Written by |
 |---|---|---|
-| `reactor-db` | `PGHOST`, `PGPASSWORD` | `ephemeral`, `persistent` |
-| `reactor-rails` | `SECRET_KEY_BASE` | `persistent` |
-| `reactor-kafka-web`, `reactor-kafka-match-runner`, `reactor-kafka-events` | `KAFKA_BROKERS`, `KAFKA_API_KEY`, `KAFKA_API_SECRET` | `confluent` |
+| `db-postgres` | `PGHOST`, `PGPASSWORD` | `ephemeral`, `persistent` |
+| `rails-secret-key-base` | `SECRET_KEY_BASE` | `persistent` |
+| `web-kafka`, `match-runner-kafka`, `events-kafka` | `KAFKA_BROKERS`, `KAFKA_API_KEY`, `KAFKA_API_SECRET` | `confluent` |
 
 - **One Kafka Secret per process.** Each workload mounts only its own principal's key, so a
   leaked key is bounded by that principal's ACLs.
@@ -195,8 +234,12 @@ are the truth.
   needs no KMS statement.
 - **A running container never sees a new value.** ESO re-reads SSM every `refreshInterval`
   (1h), but environment variables are fixed when a container starts; restart the workload.
-- Settings that depend on no layer (`PGUSER`, `PGSSLMODE`, `RAILS_LOG_LEVEL`) are plain `env` in
-  a workload's manifest. `PGDATABASE` is not set: `config/database.yml` names each database.
+- **Only `web` and the Job get the real `SECRET_KEY_BASE`.** The runner and events neither sign
+  nor encrypt, so they get `SECRET_KEY_BASE_DUMMY=1` from the `secret-key-dummy-config`
+  ConfigMap.
+- Settings that depend on no layer (`PGUSER`, `PGSSLMODE`, `RAILS_LOG_LEVEL`) are in
+  `deploy/base/rails_app_config.properties`, which Kustomize generates into the `rails-config`
+  ConfigMap. `PGDATABASE` is not set: `config/database.yml` names each database.
 
 ## The RDS master password
 

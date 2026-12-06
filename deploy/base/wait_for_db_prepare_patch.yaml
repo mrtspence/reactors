@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wait-for-db-prepare
+spec:
+  template:
+    spec:
+      initContainers:
+        - name: wait-for-migrations
+          image: standin-reactor-image
+          command: ["./bin/rails", "db:abort_if_pending_migrations"]
+          envFrom:
+            - configMapRef:
+                name: rails-config
+            - configMapRef:
+                name: secret-key-dummy-config
+            - secretRef:
+                name: db-postgres
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "512Mi"
+            limits:
+              memory: "1Gi"

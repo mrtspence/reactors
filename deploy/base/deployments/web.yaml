@@ -1,40 +1,63 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: karafka-web
-  app.kubernetes.io/component: karafka-web
+  name: web
+  labels:
+    app.kubernetes.io/component: web
 spec:
   replicas: 2
   selector:
     matchLabels:
-      app: karafka-web
+      app: web
   template:
     metadata:
       labels:
-        app: karafka-web
+        app: web
+        app.kubernetes.io/component: web
     spec:
-      terminationGracePeriodSeconds: 60
+      terminationGracePeriodSeconds: 30
       containers:
-        - name: karafka-web
+        - name: web
           image: standin-reactor-image
-          command: ["bundle", "exec", "karafka", "server"]
+          command: ["./bin/thrust", "./bin/rails", "server"]
+          ports: [{name: http, containerPort: 80}]
           envFrom:
             - configMapRef:
-                name: web-config
+                name: rails-config
             - secretRef:
-                name: reactor-kafka-web
+                name: web-kafka
+            - secretRef:
+                name: rails-secret-key-base
+            - secretRef:
+                name: db-postgres
           livenessProbe:
-            exec:
-              command:
-                - /bin/sh
-                - -c
-                - test $(($(date +%s) - $(stat -c %Y /app/tmp/karafka_liveness))) -lt 60
-            initialDelaySeconds: 30
+            httpGet:
+              path: /up
+              port: 80
             periodSeconds: 15
+            timeoutSeconds: 5
             failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /up
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /up
+              port: 80
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 24
           resources:
             requests:
-              cpu: "250m"
+              cpu: "100m"
               memory: "512Mi"
             limits:
               memory: "1Gi"
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 15

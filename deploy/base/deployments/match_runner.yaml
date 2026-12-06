@@ -1,0 +1,39 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: match-runner
+  labels:
+    app.kubernetes.io/component: match-runner
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: match-runner
+  template:
+    metadata:
+      labels:
+        app: match-runner
+        app.kubernetes.io/component: match-runner
+    spec:
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: runner
+          image: standin-reactor-image
+          command: ["bundle", "exec", "bin/match_runner"]
+          envFrom:
+            - configMapRef:
+                name: rails-config
+            - configMapRef:
+                name: secret-key-dummy-config
+            - secretRef:
+                name: match-runner-kafka
+            - secretRef:
+                name: db-postgres
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              memory: "1Gi"
