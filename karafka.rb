@@ -56,6 +56,9 @@ class KarafkaApp < Karafka::App
   end
 end
 
+# Karafka retries a consumer that raises, indefinitely and in place; this is what reports it.
+Karafka.monitor.subscribe(Karafka::Instrumentation::LoggerListener.new(log_polling: false))
+
 # Serves the events pod's liveness probe on :3000
 listener = ::Karafka::Instrumentation::Vendors::Kubernetes::LivenessListener.new(
   port: 3000,
