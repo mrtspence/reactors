@@ -106,12 +106,20 @@ to the pushed tag, then apply as in the session steps below.
   remove after disuse.
 - **A Job's pod template is immutable.** Applying a new image tag within five minutes of the last
   Job finishing fails; `kubectl delete job db-prepare-job -n reactor` and apply again.
+- **A booting web pod logs `Startup probe failed: … 502`.** Thruster opens port 80 before Puma
+  is listening behind it; the startup probe allows two minutes of that.
 - **`terminationGracePeriodSeconds` includes the `preStop` time.** Only `web` has a `preStop`
   sleep, to let the load balancer deregister it; the others need their whole grace period for
   their own shutdown.
 - **The `reactor` namespace carries `elbv2.k8s.aws/pod-readiness-gate-inject: enabled`.** The
   Load Balancer Controller then holds a new web pod un-Ready until its target is healthy in the
-  target group, so a rollout never removes the last serving target.
+  target group, so a rollout never removes the last serving target. It injects the gate only
+  when the pod is created, and only if a `TargetGroupBinding` for its Service already exists;
+  `kubectl get pods -n reactor -o wide` shows it in the `READINESS GATES` column.
+- **The overlay's `sortOptions` apply the ExternalSecrets, Service and `TargetGroupBinding`
+  before the workloads.** Kustomize otherwise sorts custom resources last, after the pods that
+  depend on them. Only the kustomization being built honours `sortOptions`, so it lives in the
+  overlay, not the base.
 - Check a change offline with
   `kubectl kustomize deploy/overlays/production | kubeconform -strict -summary` (plus the CRD
   catalog `-schema-location`); a server dry run additionally needs the cluster up. Neither
@@ -125,6 +133,7 @@ to the pushed tag, then apply as in the session steps below.
 (cd infra/platform && terraform apply)
 aws eks update-kubeconfig --name reactor
 kubectl apply -f infra/platform/external_secrets/
+kubectl apply -f deploy/base/namespace.yaml
 kubectl apply -k deploy/overlays/production --dry-run=server
 kubectl apply -k deploy/overlays/production
 
@@ -135,6 +144,9 @@ kubectl delete -f infra/platform/external_secrets/
 (cd infra/ephemeral && terraform destroy)
 ```
 
+- **The namespace exists before the dry run.** A server dry run admits each object and stores
+  none, so the `reactor` namespace it admits is still missing when the objects inside it are
+  checked.
 - **`update-kubeconfig` every session.** Each cluster has a new API endpoint and CA, so the
   previous session's kubeconfig entry fails with `no such host`.
 - **Workloads reach the ALB through a `TargetGroupBinding`.** The AWS Load Balancer Controller
