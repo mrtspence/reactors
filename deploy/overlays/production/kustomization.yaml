@@ -7,7 +7,7 @@ resources:
 images:
   - name: standin-reactor-image
     newName: 337903911763.dkr.ecr.us-east-2.amazonaws.com/reactor
-    newTag: git-701fedb
+    newTag: git-c886993
 
 sortOptions:
   order: legacy

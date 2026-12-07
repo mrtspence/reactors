@@ -30,7 +30,9 @@ Rails.application.configure do
   config.assume_ssl = true
   config.force_ssl = true
 
-  # Log to STDOUT with the current request id as a default log tag.
+  # Log to STDOUT with the current request id as a default log tag. In a container STDOUT is a
+  # pipe, which Ruby buffers unless told not to.
+  STDOUT.sync = true
   config.log_tags = [ :request_id ]
   config.logger   = ActiveSupport::TaggedLogging.logger(STDOUT)
 
